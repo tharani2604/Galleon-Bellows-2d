@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G1262: Galleon Bellows</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #070b12;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 14px;
+      gap: 10px;
+    }
+    .hud {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 16px;
+    }
+    .hud-group { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    .stat-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+    .stat-val { font-size: 17px; font-weight: 700; color: #fbbf24; }
+    .stat-val.cyan { color: #38bdf8; }
+    .stat-val.rose { color: #fb7185; }
+    button {
+      background: #f59e0b;
+      color: #111827;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button:hover { background: #fbbf24; }
+    button.secondary {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+    }
+    button.secondary:hover { background: #334155; }
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 860px;
+      aspect-ratio: 4 / 3;
+      background: #0b111c;
+      border: 2px solid #92400e;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 0 28px rgba(245, 158, 11, 0.14);
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(7, 11, 18, 0.9);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 14px;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h1 { font-size: 28px; color: #fbbf24; }
+    .overlay p { max-width: 560px; color: #cbd5e1; line-height: 1.5; font-size: 14px; }
+    .controls-row {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 42px);
+      gap: 5px;
+      user-select: none;
+    }
+    .dpad button { padding: 8px 0; font-size: 14px; }
+    .empty { visibility: hidden; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="hud-group">
+      <div><div class="stat-label">Level</div><div class="stat-val cyan" id="levelVal">1 / 2</div></div>
+      <div><div class="stat-label">Avg Forge Heat</div><div class="stat-val" id="heatVal">65%</div></div>
+      <div><div class="stat-label">Air Bladder</div><div class="stat-val cyan" id="airVal">100%</div></div>
+      <div><div class="stat-label">Sustained</div><div class="stat-val" id="progressVal">0.0s / 20.0s</div></div>
+      <div><div class="stat-label">Score</div><div class="stat-val" id="scoreVal">0000</div></div>
+      <div><div class="stat-label">Hull / Timer</div><div class="stat-val rose" id="timerVal">45.0s</div></div>
+    </div>
+    <div class="hud-group">
+      <button class="secondary" id="soundBtn" type="button">Sound: ON</button>
+      <button id="restartBtn" type="button">Restart</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="gameCanvas" width="840" height="630"></canvas>
+    <div class="overlay" id="overlay">
+      <h1 id="overlayTitle">G1262: Galleon Bellows</h1>
+      <p id="overlayDesc">
+        In sunken galleon decks, move with <strong>WASD</strong> or <strong>Arrow Keys</strong> and press <strong>SPACE / E</strong> (or click) near rigging-ballast bellows to compress air and sustain forge temperatures across linked hearths. Every <strong>3rd activation</strong> reverses adjacent conveyor directions! Avoid shifting cannon ballast.
+      </p>
+      <button id="startBtn" type="button">START SIMULATION</button>
+    </div>
+  </div>
+
+  <div class="controls-row">
+    <div>
+      <strong>Move:</strong> WASD / Arrows &nbsp;|&nbsp;
+      <strong>Compress Bellows:</strong> SPACE / E / Click Bellows &nbsp;|&nbsp;
+      <strong>Rule:</strong> Every 3rd compression reverses adjacent conveyors.
+    </div>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button id="compressBtn" type="button">COMPRESS BELLOWS (SPACE)</button>
+      <div class="dpad" aria-label="Movement controls">
+        <span class="empty"></span>
+        <button type="button" data-dir="up">▲</button>
+        <span class="empty"></span>
+        <button type="button" data-dir="left">◀</button>
+        <button type="button" data-dir="down">▼</button>
+        <button type="button" data-dir="right">▶</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const startBtn = document.getElementById("startBtn");
+    const restartBtn = document.getElementById("restartBtn");
+    const compressBtn = document.getElementById("compressBtn");
+    const soundBtn = document.getElementById("soundBtn");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayDesc = document.getElementById("overlayDesc");
+
+    const levelVal = document.getElementById("levelVal");
+    const heatVal = document.getElementById("heatVal");
+    const airVal = document.getElementById("airVal");
+    const progressVal = document.getElementById("progressVal");
+    const scoreVal = document.getElementById("scoreVal");
+    const timerVal = document.getElementById("timerVal");
+
+    let soundOn = true;
+    let audioCtx = null;
+
+    function playTone(freq = 440, dur = 0.09, type = "triangle") {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = 0.06;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    const keys = new Set();
+
+    function triggerCompressAction() {
+      if (!state.running) return;
+      compressNearestBellows();
+    }
+
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", " "].includes(k)) {
+        e.preventDefault();
+      }
+      if ((k === " " || k === "e") && !keys.has(k)) {
+        triggerCompressAction();
+      }
+      keys.add(k);
+    });
+
+    window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+    document.querySelectorAll(".dpad button[data-dir]").forEach((btn) => {
+      const map = { up: "arrowup", down: "arrowdown", left: "arrowleft", right: "arrowright" };
+      const keyName = map[btn.dataset.dir];
+      const press = () => keys.add(keyName);
+      const release = () => keys.delete(keyName);
+      btn.addEventListener("pointerdown", press);
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointerleave", release);
+      btn.addEventListener("pointercancel", release);
+    });
+
+    compressBtn.addEventListener("click", triggerCompressAction);
+
+    const LEVELS = [
+      {
+        name: "Level 1: Tutorial Deck",
+        timeLimit: 45,
+        sustainTarget: 16,
+        ballastActive: false,
+        player: { x: 420, y: 330, r: 15, speed: 225 },
+        hearths: [
+          { x: 240, y: 210, heat: 68, linkId: 0 },
+          { x: 600, y: 210, heat: 66, linkId: 1 }
+        ],
+        bellows: [
+          { x: 240, y: 360, r: 24, compressAnim: 0, linkedHearth: 0, adjacentConveyor: 0 },
+          { x: 600, y: 360, r: 24, compressAnim: 0, linkedHearth: 1, adjacentConveyor: 1 }
+        ],
+        conveyors: [
+          { x: 140, y: 470, w: 200, h: 28, dir: 1, speed: 65 },
+          { x: 500, y: 470, w: 200, h: 28, dir: -1, speed: 65 }
+        ],
+        ballast: []
+      },
+      {
+        name: "Level 2: High-Pressure Finale",
+        timeLimit: 50,
+        sustainTarget: 22,
+        ballastActive: true,
+        player: { x: 420, y: 315, r: 15, speed: 230 },
+        hearths: [
+          { x: 190, y: 170, heat: 62, linkId: 0 },
+          { x: 420, y: 130, heat: 60, linkId: 1 },
+          { x: 650, y: 170, heat: 62, linkId: 2 }
+        ],
+        bellows: [
+          { x: 190, y: 330, r: 24, compressAnim: 0, linkedHearth: 0, adjacentConveyor: 0 },
+          { x: 420, y: 480, r: 24, compressAnim: 0, linkedHearth: 1, adjacentConveyor: 1 },
+          { x: 650, y: 330, r: 24, compressAnim: 0, linkedHearth: 2, adjacentConveyor: 2 }
+        ],
+        conveyors: [
+          { x: 95, y: 430, w: 190, h: 28, dir: 1, speed: 95 },
+          { x: 325, y: 555, w: 190, h: 28, dir: -1, speed: 95 },
+          { x: 555, y: 430, w: 190, h: 28, dir: 1, speed: 95 }
+        ],
+        ballast: [
+          { x: 300, y: 240, r: 20, vx: 135, vy: 95, minX: 110, maxX: 730, minY: 95, maxY: 510 },
+          { x: 540, y: 260, r: 20, vx: -140, vy: 110, minX: 110, maxX: 730, minY: 95, maxY: 510 }
+        ]
+      }
+    ];
+
+    let state = {
+      running: false,
+      levelIdx: 0,
+      score: 0,
+      timeLeft: 45,
+      sustainedTime: 0,
+      air: 100,
+      activationsCount: 0,
+      bannerMsg: "",
+      bannerTimer: 0,
+      player: { x: 420, y: 330, r: 15, speed: 225 },
+      hearths: [],
+      bellows: [],
+      conveyors: [],
+      ballast: []
+    };
+
+    function loadLevel(idx, keepScore = true) {
+      const lvl = LEVELS[idx];
+      state.levelIdx = idx;
+      state.timeLeft = lvl.timeLimit;
+      state.sustainedTime = 0;
+      state.air = 100;
+      state.activationsCount = 0;
+      state.bannerMsg = lvl.name;
+      state.bannerTimer = 2.0;
+      if (!keepScore) state.score = 0;
+      state.player = { ...lvl.player };
+      state.hearths = lvl.hearths.map((h) => ({ ...h }));
+      state.bellows = lvl.bellows.map((b) => ({ ...b }));
+      state.conveyors = lvl.conveyors.map((c) => ({ ...c }));
+      state.ballast = lvl.ballast.map((m) => ({ ...m }));
+      updateHud();
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function compressBellowsItem(b) {
+      if (state.air < 12) {
+        state.bannerMsg = "LOW AIR! Let air bladder recharge.";
+        state.bannerTimer = 1.2;
+        playTone(210, 0.12, "sawtooth");
+        return;
+      }
+
+      state.air = Math.max(0, state.air - 18);
+      b.compressAnim = 1.0;
+      state.activationsCount += 1;
+      state.score += 50;
+
+      const targetHearth = state.hearths[b.linkedHearth];
+      if (targetHearth) {
+        targetHearth.heat = Math.min(100, targetHearth.heat + 22);
+        // Linked hearth coupling
+        for (const h of state.hearths) {
+          if (h !== targetHearth) {
+            h.heat = Math.min(100, h.heat + 7);
+          }
+        }
+      }
+
+      // Every 3rd activation reverses adjacent conveyor direction
+      if (state.activationsCount % 3 === 0) {
+        const conv = state.conveyors[b.adjacentConveyor];
+        if (conv) {
+          conv.dir *= -1;
+          state.score += 75;
+          state.bannerMsg = "3RD ACTIVATION! Adjacent conveyor reversed!";
+          state.bannerTimer = 2.0;
+          playTone(740, 0.14, "square");
+          return;
+        }
+      }
+
+      playTone(520, 0.09, "triangle");
+    }
+
+    function compressNearestBellows() {
+      let nearest = null;
+      let bestDist = 75;
+      for (const b of state.bellows) {
+        const d = dist(state.player, b);
+        if (d <= bestDist) {
+          bestDist = d;
+          nearest = b;
+        }
+      }
+      if (nearest) {
+        compressBellowsItem(nearest);
+      } else {
+        state.bannerMsg = "Move closer to a Bellows (amber pump) to compress!";
+        state.bannerTimer = 1.2;
+      }
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!state.running) return;
+      const rect = canvas.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
+      for (const b of state.bellows) {
+        if (Math.hypot(px - b.x, py - b.y) <= b.r + 18) {
+          if (dist(state.player, b) <= 95) {
+            compressBellowsItem(b);
+          } else {
+            state.bannerMsg = "Walk closer to that Bellows first!";
+            state.bannerTimer = 1.2;
+          }
+          break;
+        }
+      }
+    });
+
+    function avgHeat() {
+      if (!state.hearths.length) return 0;
+      return state.hearths.reduce((sum, h) => sum + h.heat, 0) / state.hearths.length;
+    }
+
+    function updateHud() {
+      const lvl = LEVELS[state.levelIdx];
+      levelVal.textContent = `${state.levelIdx + 1} / ${LEVELS.length}`;
+      heatVal.textContent = `${Math.round(avgHeat())}%`;
+      airVal.textContent = `${Math.round(state.air)}%`;
+      progressVal.textContent = `${state.sustainedTime.toFixed(1)}s / ${lvl.sustainTarget.toFixed(1)}s`;
+      scoreVal.textContent = String(state.score).padStart(4, "0");
+      timerVal.textContent = `${Math.max(0, state.timeLeft).toFixed(1)}s`;
+    }
+
+    function showOverlay(title, desc, btnText) {
+      overlayTitle.textContent = title;
+      overlayDesc.textContent = desc;
+      startBtn.textContent = btnText;
+      overlay.classList.remove("hidden");
+    }
+
+    function startGame() {
+      overlay.classList.add("hidden");
+      state.running = true;
+      playTone(620, 0.1, "triangle");
+      canvas.focus();
+    }
+
+    startBtn.addEventListener("click", () => {
+      if (!state.running && (state.timeLeft <= 0 || state.sustainedTime === 0)) {
+        loadLevel(0, false);
+      }
+      startGame();
+    });
+
+    restartBtn.addEventListener("click", () => {
+      loadLevel(0, false);
+      startGame();
+    });
+
+    soundBtn.addEventListener("click", () => {
+      soundOn = !soundOn;
+      soundBtn.textContent = `Sound: ${soundOn ? "ON" : "OFF"}`;
+    });
+
+    let lastTime = performance.now();
+
+    function update(dt) {
+      if (!state.running) return;
+
+      state.timeLeft -= dt;
+      if (state.bannerTimer > 0) {
+        state.bannerTimer -= dt;
+        if (state.bannerTimer <= 0) state.bannerMsg = "";
+      }
+
+      // Passive air bladder recharge
+      state.air = Math.min(100, state.air + 14 * dt);
+
+      // Player movement
+      let dx = 0;
+      let dy = 0;
+      if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
+      if (keys.has("arrowright") || keys.has("d")) dx += 1;
+      if (keys.has("arrowup") || keys.has("w")) dy -= 1;
+      if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+
+      if (dx !== 0 && dy !== 0) {
+        const inv = 1 / Math.SQRT2;
+        dx *= inv;
+        dy *= inv;
+      }
+
+      state.player.x = Math.max(
+        state.player.r + 12,
+        Math.min(canvas.width - state.player.r - 12, state.player.x + dx * state.player.speed * dt)
+      );
+      state.player.y = Math.max(
+        state.player.r + 12,
+        Math.min(canvas.height - state.player.r - 12, state.player.y + dy * state.player.speed * dt)
+      );
+
+      // Conveyor push when standing on a conveyor deck
+      for (const conv of state.conveyors) {
+        if (
+          state.player.x >= conv.x &&
+          state.player.x <= conv.x + conv.w &&
+          state.player.y + state.player.r >= conv.y &&
+          state.player.y - state.player.r <= conv.y + conv.h
+        ) {
+          state.player.x = Math.max(
+            state.player.r + 12,
+            Math.min(canvas.width - state.player.r - 12, state.player.x + conv.dir * conv.speed * dt)
+          );
+        }
+      }
+
+      // Bellows animation decay
+      for (const b of state.bellows) {
+        b.compressAnim = Math.max(0, b.compressAnim - dt * 3.5);
+      }
+
+      // Hearth cooling over time
+      for (const h of state.hearths) {
+        h.heat = Math.max(0, h.heat - 7.5 * dt);
+      }
+
+      // Check sustained forge temperature (>= 55% across all linked hearths)
+      const allWarm = state.hearths.every((h) => h.heat >= 55);
+      if (allWarm) {
+        state.sustainedTime += dt;
+        state.score += Math.round(25 * dt);
+      }
+
+      // Shifting cannon ballast hazards (Level 2)
+      for (const m of state.ballast) {
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (m.x < m.minX || m.x > m.maxX) {
+          m.vx *= -1;
+          m.x = Math.max(m.minX, Math.min(m.maxX, m.x));
+        }
+        if (m.y < m.minY || m.y > m.maxY) {
+          m.vy *= -1;
+          m.y = Math.max(m.minY, Math.min(m.maxY, m.y));
+        }
+        if (dist(state.player, m) < state.player.r + m.r - 2) {
+          state.running = false;
+          updateHud();
+          playTone(150, 0.25, "sawtooth");
+          showOverlay(
+            "STRUCK BY CANNON BALLAST",
+            "Shifting cannon ballast knocked you off the deck. Watch their path and try again!",
+            "RETRY LEVEL"
+          );
+          return;
+        }
+      }
+
+      const lvl = LEVELS[state.levelIdx];
+      if (state.sustainedTime >= lvl.sustainTarget) {
+        state.score += Math.round(state.timeLeft * 12);
+        playTone(880, 0.15, "triangle");
+        if (state.levelIdx + 1 < LEVELS.length) {
+          loadLevel(state.levelIdx + 1, true);
+        } else {
+          state.running = false;
+          updateHud();
+          showOverlay(
+            "FORGES SUSTAINED — ESCAPE COMPLETE!",
+            `You mastered the rigging-ballast bellows across all decks with final score ${state.score}!`,
+            "PLAY AGAIN"
+          );
+          return;
+        }
+      }
+
+      if (state.timeLeft <= 0) {
+        state.timeLeft = 0;
+        state.running = false;
+        updateHud();
+        playTone(180, 0.25, "sawtooth");
+        showOverlay(
+          "DECK TIME EXPIRED",
+          "The galleon timer ran out before forge temperatures were sustained long enough.",
+          "RETRY SIMULATION"
+        );
+        return;
+      }
+
+      updateHud();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Sunken timber deck planks
+      ctx.fillStyle = "#0e1624";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+      ctx.lineWidth = 1;
+      for (let y = 40; y < canvas.height; y += 45) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // Draw conveyors
+      for (const conv of state.conveyors) {
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = conv.dir > 0 ? "#38bdf8" : "#c084fc";
+        ctx.lineWidth = 2;
+        ctx.fillRect(conv.x, conv.y, conv.w, conv.h);
+        ctx.strokeRect(conv.x, conv.y, conv.w, conv.h);
+
+        ctx.fillStyle = conv.dir > 0 ? "#7dd3fc" : "#e9d5ff";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(conv.dir > 0 ? "▶ ▶ ▶" : "◀ ◀ ◀", conv.x + conv.w / 2, conv.y + 18);
+      }
+
+      // Draw hearths
+      for (const h of state.hearths) {
+        const warm = h.heat >= 55;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 26, 0, Math.PI * 2);
+        ctx.fillStyle = warm ? "rgba(249, 115, 22, 0.35)" : "rgba(100, 116, 139, 0.25)";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = warm ? "#fb923c" : "#64748b";
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`🔥 ${Math.round(h.heat)}%`, h.x, h.y + 4);
+      }
+
+      // Draw bellows
+      for (const b of state.bellows) {
+        const scale = 1 - b.compressAnim * 0.2;
+        const r = b.r * scale;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#b45309";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.stroke();
+
+        ctx.fillStyle = "#fffbeb";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("BELLOWS", b.x, b.y + 4);
+      }
+
+      // Draw shifting cannon ballast
+      for (const m of state.ballast) {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fillStyle = "#e11d48";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#fda4af";
+        ctx.stroke();
+      }
+
+      // Draw player
+      ctx.beginPath();
+      ctx.arc(state.player.x, state.player.y, state.player.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.stroke();
+
+      // Activation counter badge & status banner
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(
+        `Compressions: ${state.activationsCount} (Next conveyor flip at ${3 - (state.activationsCount % 3)})`,
+        18,
+        24
+      );
+
+      if (state.bannerMsg) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.fillRect(180, 42, 480, 28);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.strokeRect(180, 42, 480, 28);
+        ctx.fillStyle = "#fde68a";
+        ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(state.bannerMsg, 420, 61);
+      }
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    loadLevel(0, false);
+    render();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
